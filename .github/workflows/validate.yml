@@ -30,6 +30,16 @@ jobs:
         working-directory: cdk
         run: npm ci
 
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build Lambda jar
+        run: mvn -B -ntp package -DskipTests
+
       - name: Synthesize CloudFormation template
         working-directory: cdk
         run: npx cdk synth --quiet
