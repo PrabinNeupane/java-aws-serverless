@@ -1,0 +1,58 @@
+name: deploy
+
+# Runs automatically after a successful `build` workflow on main.
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  id-token: write   # OIDC federation to AWS (no stored secrets)
+  contents: read
+  actions: read     # download the jar artifact from the build run
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-1
+      # TODO: replace <AWS_ACCOUNT_ID> with your real account id
+      ROLE_ARN: arn:aws:iam::<AWS_ACCOUNT_ID>:role/github-actions-lambda-deploy
+    steps:
+      - name: Checkout built commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download jar from build run
+        uses: actions/download-artifact@v4
+        with:
+          name: lambda-jar
+          path: target
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install CDK dependencies
+        working-directory: cdk
+        run: npm ci
+
+      - name: Deploy stack
+        working-directory: cdk
+        run: npx cdk deploy --require-approval never
